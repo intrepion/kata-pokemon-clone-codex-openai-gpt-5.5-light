@@ -127,3 +127,18 @@ test("root index works through direct file packaging", async ({ page }) => {
   await page.getByRole("button", { name: /Sprigget/ }).click();
   await expect(page.getByTestId("status")).toContainText("Starter: Sprigget");
 });
+
+test("a damaged autosave can be replaced with a playable save", async ({ page }) => {
+  await page.goto("/dev.html");
+  await page.evaluate(() => {
+    window.localStorage.setItem("briarbrook-league-v1", "{damaged");
+  });
+
+  await page.reload();
+  await expect(page.getByTestId("status")).toContainText("Starter: none");
+  await page.getByRole("button", { name: /Sprigget/ }).click();
+  await expect(page.getByTestId("status")).toContainText("Starter: Sprigget");
+
+  await page.reload();
+  await expect(page.getByTestId("status")).toContainText("Starter: Sprigget");
+});
