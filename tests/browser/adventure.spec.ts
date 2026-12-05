@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -89,20 +89,61 @@ test("tall grass can start and resolve a wild battle", async ({ page }) => {
   await expect(page.getByTestId("dialogue")).toContainText(/fainted|used/);
 });
 
-test("player can capture a wild creature and restore autosave on reload", async ({ page }) => {
-  await page.goto("/dev.html?seed=1");
-
+async function meetFlarabbit(page: Page, seed: number) {
+  await page.goto(`/dev.html?seed=${seed}`);
   await page.getByRole("button", { name: /Cindillo/ }).click();
-  for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowRight", "ArrowRight", "ArrowRight"]) {
-    await page.keyboard.press(key);
+  for (const [key, steps] of [["ArrowRight", 6], ["ArrowUp", 5], ["ArrowRight", 3]] as const) {
+    for (let i = 0; i < steps; i += 1) await page.keyboard.press(key);
   }
+  await expect(page.getByTestId("battle")).toContainText("Flarabbit");
+}
 
+test("player can capture Flarabbit and restore it from autosave", async ({ page }) => {
+  await meetFlarabbit(page, 2);
   await page.getByRole("button", { name: "Capture Charm" }).click();
-  await expect(page.getByTestId("field-guide")).toContainText("captured");
-
+  const guide = page.getByTestId("field-guide");
+  await expect(guide.getByText("Flarabbit: captured", { exact: true })).toBeVisible();
+  await expect(guide).toContainText("Party: Cindillo, Flarabbit");
+  await expect(page.getByTestId("battle")).toBeEmpty();
   await page.reload();
-  await expect(page.getByTestId("field-guide")).toContainText("captured");
+  await expect(guide.getByText("Flarabbit: captured", { exact: true })).toBeVisible();
+  await expect(guide).toContainText("Party: Cindillo, Flarabbit");
   await expect(page.getByTestId("status")).toContainText("Capture Charms: 4");
+});
+
+test("a missed charm spends one without capturing or ending the encounter", async ({ page }) => {
+  await meetFlarabbit(page, 1);
+  await page.getByRole("button", { name: "Capture Charm" }).click();
+  await expect(page.getByTestId("dialogue")).toContainText("Capture failed.");
+  await expect(page.getByTestId("field-guide").getByText("Flarabbit: seen", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("status")).toContainText("Capture Charms: 4");
+  await expect(page.getByTestId("battle")).toContainText("Flarabbit");
+});
+
+test("a missed charm with the last creature at one HP returns the party to the Healing Hut", async ({ page }) => {
+  await page.goto("/dev.html?seed=1");
+  await page.getByRole("button", { name: /Cindillo/ }).click();
+  await page.evaluate(() => {
+    const key = "briarbrook-league-v1";
+    const raw = window.localStorage.getItem(key);
+    if (!raw) throw Error("Expected the chosen starter to be saved");
+    const save = JSON.parse(raw) as { position: { x: number; y: number }; party: Array<{ hp: number }>; facing: string };
+    save.position = { x: 10, y: 2 };
+    save.facing = "east";
+    save.party[0]!.hp = 1;
+    window.localStorage.setItem(key, JSON.stringify(save));
+  });
+  await page.reload();
+  const status = page.getByTestId("status");
+  await expect(status).toContainText("Cindillo HP 1.");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("battle")).toContainText("Flarabbit");
+  await page.getByRole("button", { name: "Capture Charm" }).click();
+  await expect(page.getByTestId("dialogue")).toContainText("blacked out and returned to the Healing Hut");
+  await expect(status).toContainText("Tile 3,7 facing north");
+  await expect(status).toContainText("Cindillo HP 33.");
+  await expect(status).toContainText("Capture Charms: 3");
+  await expect(page.getByTestId("battle")).toBeEmpty();
 });
 
 test("player can earn the Meadow Badge and see the win panel", async ({ page }) => {
