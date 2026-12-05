@@ -14,7 +14,7 @@ for(const entry of readdirSync(dir)) {
   }
 }
 if(!snapshots) throw Error("No instrumented app snapshots collected");
-console.log("Full authored browser runtime; unloaded modules counted as uncovered");
+console.log("Full authored app runtime from localhost browser and unit tests; unloaded modules counted as uncovered");
 for(const path of map.files()) console.log(path,map.fileCoverageFor(path).toSummary().data);
 for(const key of ["lines","branches"]){
   const {covered,total}=map.getCoverageSummary()[key];
