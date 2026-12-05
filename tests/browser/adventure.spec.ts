@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { pathToFileURL } from "node:url";
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/dev.html");
@@ -142,3 +145,25 @@ test("a damaged autosave can be replaced with a playable save", async ({ page })
   await page.reload();
   await expect(page.getByTestId("status")).toContainText("Starter: Sprigget");
 });
+
+if (process.env.BRIARBROOK_COVERAGE_DIR) {
+  type Counters = Record<string, unknown>;
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.addEventListener("pagehide", () => {
+        const coverage = (globalThis as typeof globalThis & { __coverage__?: Counters }).__coverage__;
+        if (!coverage) return;
+        const previous = JSON.parse(sessionStorage.getItem("briarbrook-coverage") || "[]") as Counters[];
+        sessionStorage.setItem("briarbrook-coverage", JSON.stringify([...previous, coverage]));
+      });
+    });
+  });
+  test.afterEach(async ({ page }) => {
+    const snapshots = await page.evaluate(() => {
+      const previous = JSON.parse(sessionStorage.getItem("briarbrook-coverage") || "[]") as Counters[];
+      const coverage = (globalThis as typeof globalThis & { __coverage__?: Counters }).__coverage__;
+      return coverage ? [...previous, coverage] : previous;
+    });
+    writeFileSync(join(process.env.BRIARBROOK_COVERAGE_DIR!, randomUUID() + ".json"), JSON.stringify(snapshots));
+  });
+}
