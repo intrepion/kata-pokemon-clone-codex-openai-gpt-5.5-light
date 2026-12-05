@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { attemptCapture, cancelAction, chooseStarter, createInitialState, interact, moveTrainer, useMove } from "./game";
 import type { Rng } from "./rng";
+import { parseSavedState } from "./storage";
+import { parseAsciiMap } from "../data/maps";
+import { createCreature } from "./battle";
 
 const encounterRng: Rng = {
   next: () => 0
@@ -155,5 +158,81 @@ describe("starter selection and interaction", () => {
 
     expect(healed.party[0].hp).toBeGreaterThan(1);
     expect(healed.captureCharms).toBe(5);
+  });
+});
+
+describe("journey edge cases", () => {
+  const atGate = { position: { x: 13, y: 1 }, facing: "east" as const };
+  it("keeps a trainer battle active on cancel and ignores movement or capture during it", () => {
+    const started = interact({ ...chooseStarter(createInitialState(), "cindillo"), ...atGate });
+    expect(started.battle?.kind).toBe("trainer");
+    expect(cancelAction(started).dialogue[0]).toContain("cannot be cancelled");
+    expect(moveTrainer(started, "west")).toBe(started);
+    expect(attemptCapture(started, encounterRng)).toBe(started);
+    const cleared = interact({ ...createInitialState(), ...atGate, meadowBadge: true });
+    expect(cleared.pathOpen).toBe(true);
+    expect(cleared.winPanel).toBe(true);
+  });
+
+  it("requires a rested party to battle and explains actions in an empty encounter", () => {
+    const empty = createInitialState();
+    expect(interact({ ...empty, ...atGate }).dialogue[0]).toContain("until your party is restored");
+    expect(cancelAction(empty).dialogue[0]).toBe("Nothing to cancel.");
+    expect(attemptCapture(empty, encounterRng)).toBe(empty);
+    expect(useMove(empty, 0)).toBe(empty);
+    const noStarter = moveTrainer({ ...empty, position: { x: 10, y: 2 } }, "east", encounterRng);
+    expect(noStarter.position).toEqual({ x: 11, y: 2 });
+    expect(noStarter.battle).toBeNull();
+    const fainted = { ...chooseStarter(empty, "cindillo"), position: { x: 10, y: 2 }, party: [{ ...createCreature("cindillo", 5), hp: 0 }] };
+    expect(moveTrainer(fainted, "east", encounterRng).dialogue[0]).toContain("rested creature");
+  });
+
+  it("a full team records a capture without replacing party members or granting a free throw", () => {
+    const start = chooseStarter(createInitialState(), "cindillo");
+    const lead = start.party[0]!;
+    const state = {
+      ...start,
+      party: [lead, createCreature("mossbit", 3), createCreature("sprigget", 5)],
+      battle: { kind: "wild" as const, player: lead, opponent: createCreature("flarabbit", 3), message: "Wild Flarabbit" }
+    };
+    const empty = attemptCapture({ ...state, captureCharms: 0 }, encounterRng);
+    expect(empty.battle).toBe(state.battle);
+    expect(empty.dialogue[0]).toBe("No Capture Charms remain.");
+    const caught = attemptCapture(state, encounterRng);
+    expect(caught.party).toEqual(state.party);
+    expect(caught.battle).toBeNull();
+    expect(caught.guide.flarabbit).toBe("captured");
+    expect(caught.captureCharms).toBe(4);
+  });
+
+  it("sends in a healthy teammate instead of blacking out", () => {
+    const state = chooseStarter(createInitialState(), "cindillo");
+    const lead = { ...state.party[0]!, hp: 1 };
+    const backup = createCreature("mossbit", 3);
+    const after = useMove({
+      ...state,
+      party: [lead, backup],
+      battle: { kind: "wild", player: lead, opponent: createCreature("flarabbit", 9), message: "Wild Flarabbit" }
+    }, 0);
+    expect(after.battle?.player).toEqual(backup);
+    expect(after.party[0]?.hp).toBe(0);
+    expect(after.dialogue[0]).toContain("Mossbit steps in");
+  });
+
+  it("repairs missing optional save fields without accepting malformed core state", () => {
+    const saved = { version: 1, position: { x: 8, y: 2 }, facing: "west", party: [] };
+    expect(parseSavedState(JSON.stringify(saved))).toMatchObject({
+      position: saved.position, facing: "west", starterId: null, captureCharms: 5, guide: {},
+      meadowBadge: false, pathOpen: false, winPanel: false, battle: null
+    });
+    for (const bad of [{version: 2}, {position: null}, {facing: null}, {party: {}}]) {
+      expect(parseSavedState(JSON.stringify({ ...saved, ...bad }))).toBeNull();
+    }
+  });
+
+  it("rejects empty, uneven and unknown-tile maps with a useful error", () => {
+    expect(() => parseAsciiMap([])).toThrow("at least one row");
+    expect(() => parseAsciiMap(["##", "#"])).toThrow("row 1 has width 1");
+    expect(() => parseAsciiMap(["?"])).toThrow("Unknown map tile symbol");
   });
 });

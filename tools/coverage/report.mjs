@@ -15,7 +15,15 @@ for(const entry of readdirSync(dir)) {
 }
 if(!snapshots) throw Error("No instrumented app snapshots collected");
 console.log("Full authored app runtime from localhost browser and unit tests; unloaded modules counted as uncovered");
-for(const path of map.files()) console.log(path,map.fileCoverageFor(path).toSummary().data);
+for(const path of map.files()) {
+  const c=map.fileCoverageFor(path);
+  const missed=Object.entries(c.b).flatMap(([key,hits])=>{
+    const branch=c.branchMap[key];
+    return hits.flatMap((n,i)=>n===0 ? [branch.type+":"+branch.locations[i]?.start.line+":"+branch.locations[i]?.start.column] : []);
+  });
+  console.log(path,c.toSummary().data);
+  if(missed.length) console.log("  uncovered branch outcomes:",missed.join(" "));
+}
 for(const key of ["lines","branches"]){
   const {covered,total}=map.getCoverageSummary()[key];
   console.log(`First-party app ${key}: ${covered}/${total} (${(100*covered/total).toFixed(2)}%)`);
