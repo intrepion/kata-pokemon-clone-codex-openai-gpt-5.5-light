@@ -1,0 +1,27 @@
+name: Report authored browser coverage
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix tools/coverage --ignore-scripts --no-audit --no-fund
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Verify and measure localhost browser cases
+        env:
+          BRIARBROOK_COVERAGE_DIR: ${{ runner.temp }}/briarbrook-coverage
+        run: |
+          mkdir -p "$BRIARBROOK_COVERAGE_DIR"
+          npx --no-install playwright test --config tools/coverage/playwright.config.mjs --grep-invert 'direct file packaging'
+          node tools/coverage/report.mjs
