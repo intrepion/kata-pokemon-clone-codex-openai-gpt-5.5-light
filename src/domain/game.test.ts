@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { attemptCapture, cancelAction, chooseStarter, createInitialState, interact, moveTrainer, useMove } from "./game";
+import { pickOne } from "./rng";
+import { attemptCapture, cancelAction, chooseStarter, createInitialState, interact, moveTrainer, startWildEncounter, useMove } from "./game";
 import type { Rng } from "./rng";
 import { parseSavedState } from "./storage";
 import { parseAsciiMap } from "../data/maps";
@@ -235,4 +236,31 @@ describe("journey edge cases", () => {
     expect(() => parseAsciiMap(["##", "#"])).toThrow("row 1 has width 1");
     expect(() => parseAsciiMap(["?"])).toThrow("Unknown map tile symbol");
   });
+});
+
+it("rejects a retired starter, reads an ordinary sign and preserves a known capture", () => {
+  expect(() => chooseStarter(createInitialState(), "retired" as never)).toThrow(/Unknown starter/);
+  const ready = chooseStarter(createInitialState(), "cindillo");
+  const sign = interact({ ...ready, position:{ x:7, y:2 }, facing:"east" });
+  expect(sign.dialogue[0]).toContain("Route 1");
+  expect(sign.battle).toBeNull();
+  const record = { ...ready, guide: { ...ready.guide, mossbit:"captured" as const } };
+  const wild = startWildEncounter(record, encounterRng);
+  expect(wild.battle?.opponent.speciesId).toBe("mossbit");
+  expect(wild.guide.mossbit).toBe("captured");
+});
+
+it("a failed capture only updates the active fighter’s health", () => {
+  const state = chooseStarter(createInitialState(), "cindillo");
+  const backup = createCreature("sprigget", 5);
+  const started = startWildEncounter({ ...state, party:[...state.party,backup] }, encounterRng);
+  const failed = attemptCapture(started, { next:()=>0.999 });
+  expect(failed.captureCharms).toBe(started.captureCharms-1);
+  expect(failed.party[1]).toBe(backup);
+  expect(failed.dialogue[0]).toMatch(/Capture failed/);
+});
+
+it("selection rejects an empty encounter list and handles a custom RNG endpoint", () => {
+  expect(() => pickOne([], encounterRng)).toThrow(/empty list/);
+  expect(pickOne(["first","second"],{ next:()=>1 })).toBe("first");
 });

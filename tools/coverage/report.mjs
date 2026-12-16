@@ -1,4 +1,4 @@
-import {readdirSync,readFileSync} from "node:fs";
+import {readdirSync,readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import lib from "istanbul-lib-coverage";
 import {zero} from "./instrument.mjs";
@@ -28,3 +28,5 @@ for(const key of ["lines","branches"]){
   const {covered,total}=map.getCoverageSummary()[key];
   console.log(`First-party app ${key}: ${covered}/${total} (${(100*covered/total).toFixed(2)}%)`);
 }
+
+if(process.env.COVERAGE_OUTPUT)writeFileSync(process.env.COVERAGE_OUTPUT,JSON.stringify(map.toJSON()));
