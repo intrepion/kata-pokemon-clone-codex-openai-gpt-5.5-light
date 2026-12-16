@@ -208,3 +208,66 @@ if (process.env.BRIARBROOK_COVERAGE_DIR) {
     writeFileSync(join(process.env.BRIARBROOK_COVERAGE_DIR!, randomUUID() + ".json"), JSON.stringify(snapshots));
   });
 }
+
+test("battle controls preserve the encounter until the visible cancel button is used", async ({ page }) => {
+  await page.goto("/dev.html?test=1");
+  await page.getByRole("button", { name:/Cindillo/ }).click();
+  await page.getByRole("button", { name:"Muted" }).click();
+  await page.getByRole("button", { name:"Sound On" }).click();
+  await expect(page.getByRole("button", { name:"Muted" })).toBeVisible();
+  await page.evaluate(() => window.__briarbrookTestHooks?.forceEncounter());
+  await page.getByRole("button", { name:"Right", exact:true }).click();
+  await expect(page.getByTestId("battle")).toContainText("Battle Scene");
+  await page.getByRole("button", { name:"B", exact:true }).click();
+  await expect(page.getByTestId("battle")).toBeEmpty();
+  await expect(page.getByTestId("dialogue")).toContainText("backed away");
+  await page.getByTestId("starter-grid").dispatchEvent("click");
+  await expect(page.getByTestId("status")).toContainText("Starter: Cindillo");
+});
+
+test("the controls remain usable when the canvas cannot provide a drawing context", async ({ page }) => {
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await page.goto("/dev.html");
+  await expect(page.getByRole("heading", { name:"Briarbrook League" })).toBeVisible();
+  await page.getByRole("button", { name:/Sprigget/ }).click();
+  await page.getByRole("button", { name:"Right", exact:true }).click();
+  await expect(page.getByTestId("status")).toContainText("Tile 3,7");
+});
+
+test("a save with a retired creature name still displays its party and guide", async ({ page }) => {
+  await page.goto("/dev.html");
+  await page.getByRole("button", { name:/Cindillo/ }).click();
+  await page.evaluate(() => {
+    const key="briarbrook-league-v1";
+    const saved=JSON.parse(localStorage.getItem(key)!);
+    saved.party[0].speciesId="retired-species";
+    saved.guide["retired-species"]="seen";
+    localStorage.setItem(key,JSON.stringify(saved));
+  });
+  await page.reload();
+  await expect(page.getByTestId("status")).toContainText("retired-species HP");
+  await expect(page.getByTestId("field-guide")).toContainText("retired-species: seen");
+});
+
+for (const [missing, diagnostic] of [
+  ["root", "Missing app root."],
+  ["status", "Briarbrook UI failed to mount."],
+] as const) {
+  test(`startup names the missing ${missing} element`, async ({ page }) => {
+    await page.addInitScript((target) => {
+      if (target === "root") {
+        const lookup = Document.prototype.querySelector;
+        Document.prototype.querySelector = function (selector: string) {
+          return selector === "#app" ? null : lookup.call(this, selector);
+        };
+      } else {
+        const lookup = Element.prototype.querySelector;
+        Element.prototype.querySelector = function (selector: string) {
+          return selector === "[data-testid='status']" ? null : lookup.call(this, selector);
+        };
+      }
+    }, missing);
+    const [error] = await Promise.all([page.waitForEvent("pageerror"), page.goto("/dev.html")]);
+    expect(error.message).toBe(diagnostic);
+  });
+}

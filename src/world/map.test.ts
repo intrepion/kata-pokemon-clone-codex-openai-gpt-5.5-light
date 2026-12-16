@@ -20,3 +20,11 @@ describe("Briarbrook map movement", () => {
     expect(() => parseAsciiMap([".?"])).toThrow("Unknown map tile symbol");
   });
 });
+
+it("treats positions outside the map or a truncated tile row as unavailable", () => {
+  expect(tileAt(HOME_MAP, { x:-1, y:0 })).toBeNull();
+  expect(tileAt(HOME_MAP, { x:0, y:-1 })).toBeNull();
+  expect(tileAt(HOME_MAP, { x:HOME_MAP.width, y:0 })).toBeNull();
+  expect(tileAt(HOME_MAP, { x:0, y:HOME_MAP.height })).toBeNull();
+  expect(tileAt({ ...HOME_MAP, tiles:[] }, { x:0, y:0 })).toBeNull();
+});
